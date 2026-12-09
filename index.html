@@ -56,6 +56,7 @@
   #stage.embed .brand{top:calc(var(--py) + clamp(14px, var(--ph) * .17, 64px))}
   #stage.embed .icon{opacity:.75}
   #stage.embed .icon:hover{opacity:1}
+  #stage.bare #fs{display:none}
 
   .msg{position:absolute;inset:0;display:none;align-items:center;justify-content:center;flex-direction:column;gap:14px;
        color:#fff;text-align:center;padding:20px;font-size:16px;background:rgba(0,0,0,.6)}
@@ -82,7 +83,8 @@ var SITE = {
   name: 'TFARJOU.COM',                                  // الاسم اللي يطلع ملوّن في الكتيبة
   text: 'شاهد جميع القنوات والمباريات مجاناً عبر موقع',   // كتيبة البث المباشر (فارغ = ما تطلعش)
   textVod: '',                                           // كتيبة الأفلام والمسلسلات (فارغ = ما تطلعش، كان اللوغو)
-  logo: true,                                            // false = بلا لوغو
+  logo: true,                                            // false = بلا لوغو (حتى في البث المباشر)
+  logoVod: false,                                        // اللوغو في الأفلام والمسلسلات (false = كان في البث المباشر)
   // المواقع اللي مشغّلها يتحط تحت اللوغو والكتيبة. زيد اسم أي موقع (افصل بفراغ)، ولّا «*» = أي موقع
   // (مع «*»: رابط البث لازم يكون فيه .m3u8، وإلا يتحسب صفحة مشغّل)
   embeds: 'vk.com vk.ru vkvideo.ru ok.ru dailymotion.com dai.ly rutube.ru drive.google.com archive.org'
@@ -99,13 +101,14 @@ var SITE = {
 
   /* ---------- اللوغو والكتيبة ---------- */
   var brand = $('brand');
-  if (!SITE.logo) brand.style.display = 'none';
-  else if (/^https?:\/\//i.test(SITE.url)) { brand.href = SITE.url; brand.classList.add('link'); brand.title = SITE.name; }
+  if (SITE.logo && /^https?:\/\//i.test(SITE.url)) { brand.href = SITE.url; brand.classList.add('link'); brand.title = SITE.name; }
   $('tName').textContent = SITE.name;
   if (/^https?:\/\//i.test(SITE.url)) { $('tName').href = SITE.url; $('tName').title = SITE.name; }
   // الكتيبة تتبدّل حسب الفيديو: «live» = بث مباشر، «vod» = فيلم ولّا حلقة، غير هذا = مخبّية (ما زلنا ما عرفناش)
   function setTicker(kind) {
     var text = kind === 'vod' ? SITE.textVod : (kind === 'live' ? SITE.text : '');
+    // اللوغو زادة: في البث المباشر ديما، في الأفلام كان logoVod، وما يطلعش قبل ما نعرفو النوع
+    brand.style.display = SITE.logo && (kind === 'live' || (kind === 'vod' && SITE.logoVod)) ? '' : 'none';
     $('tAr').textContent = text || '';
     $('ticker').style.display = text ? '' : 'none';
     fitTicker();
@@ -213,14 +216,19 @@ var SITE = {
     setTicker(kind);
     v.pause(); v.removeAttribute('src'); v.load();
     stage.classList.add('embed'); stage.classList.remove('idle');
+    // «bare» = لا لوغو لا كتيبة فوق الفيديو (أفلام ومسلسلات): زر الشاشة الكاملة متاع الموقع يخدم، وزرّنا يتخبّى
+    var bare = $('ticker').style.display === 'none' && brand.style.display === 'none';
+    stage.classList.toggle('bare', bare);
+    if (frame && frame.getAttribute('data-bare') !== String(bare)) { frame.remove(); frame = null; }
     if (!frame) {
       frame = document.createElement('iframe');
       frame.id = 'ext';
+      frame.setAttribute('data-bare', String(bare));
       // بلا «fullscreen»: زر الشاشة الكاملة متاع VK يتسكّر، ويقعد متاعنا (فوق على اليمين) باش اللوغو والكتيبة يقعدو.
       // الآيفون ما يقبلش زرّنا: نخلّيو زر الموقع يخدم (الشاشة الكاملة تجي بلا لوغو، أما خير من بلاش)
-      var canFs = document.fullscreenEnabled || document.webkitFullscreenEnabled;
-      frame.allow = 'autoplay; encrypted-media; picture-in-picture' + (canFs ? '' : '; fullscreen');
-      if (!canFs) frame.setAttribute('allowfullscreen', '');
+      var canFs = document.fullscreenEnabled || document.webkitFullscreenEnabled, own = bare || !canFs;
+      frame.allow = 'autoplay; encrypted-media; picture-in-picture' + (own ? '; fullscreen' : '');
+      if (own) frame.setAttribute('allowfullscreen', '');
       frame.title = SITE.name;
       stage.insertBefore(frame, v.nextSibling);
     }
@@ -228,7 +236,7 @@ var SITE = {
   }
   function clearEmbed() {
     if (frame) { frame.remove(); frame = null; }
-    stage.classList.remove('embed');
+    stage.classList.remove('embed', 'bare');
   }
 
   function start() {
