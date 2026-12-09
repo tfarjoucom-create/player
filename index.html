@@ -51,6 +51,8 @@
   #stage.embed video{display:none}
   /* أزرار VK لوطة وما نعرفوش وقتاش يظهرو: الكتيبة تقعد ديما فوقهم */
   #stage.embed .ticker{bottom:max(64px,calc(100% - var(--py) - var(--ph) + var(--ph) * .035))}
+  /* اللوغو يهبط تحت شريط العنوان متاعهم (اسم القناة فوق على اليسار) */
+  #stage.embed .brand{top:calc(var(--py) + clamp(14px, var(--ph) * .17, 64px))}
   #stage.embed .icon{opacity:.75}
   #stage.embed .icon:hover{opacity:1}
 
@@ -105,8 +107,21 @@ var SITE = {
     var text = kind === 'vod' ? SITE.textVod : SITE.text;
     $('tAr').textContent = text || '';
     $('ticker').style.display = text ? '' : 'none';
+    fitTicker();
+  }
+  // الكتيبة تصغر وحدها كان الجملة ما تساعش في عرض الصورة (التليفون)
+  function fitTicker() {
+    var t = $('ticker');
+    t.style.fontSize = '';
+    if (t.style.display === 'none') return;
+    var cs = getComputedStyle(t),
+        avail = t.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight),
+        r1 = $('tAr').getBoundingClientRect(), r2 = $('tName').getBoundingClientRect(),
+        need = Math.max(r1.right, r2.right) - Math.min(r1.left, r2.left);
+    if (avail > 0 && need > avail) t.style.fontSize = Math.max(7, parseFloat(cs.fontSize) * avail / need * 0.97) + 'px';
   }
   setTicker('live');
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitTicker);   // خط Cairo يوصل بعد
 
   /* ---------- اللوغو والكتيبة يتبعو الصورة، موش الفراغ الأكحل اللي حذاها ---------- */
   function place() {
@@ -117,6 +132,7 @@ var SITE = {
     stage.style.setProperty('--ph', ph + 'px');
     stage.style.setProperty('--px', (W - pw) / 2 + 'px');
     stage.style.setProperty('--py', (H - ph) / 2 + 'px');
+    fitTicker();
   }
   window.addEventListener('resize', place);
   v.addEventListener('loadedmetadata', place);
@@ -199,8 +215,11 @@ var SITE = {
     if (!frame) {
       frame = document.createElement('iframe');
       frame.id = 'ext';
-      // بلا «fullscreen»: زر الشاشة الكاملة متاع VK يتسكّر، ويقعد متاعنا (فوق على اليمين) باش اللوغو والكتيبة يقعدو
-      frame.allow = 'autoplay; encrypted-media; picture-in-picture';
+      // بلا «fullscreen»: زر الشاشة الكاملة متاع VK يتسكّر، ويقعد متاعنا (فوق على اليمين) باش اللوغو والكتيبة يقعدو.
+      // الآيفون ما يقبلش زرّنا: نخلّيو زر الموقع يخدم (الشاشة الكاملة تجي بلا لوغو، أما خير من بلاش)
+      var canFs = document.fullscreenEnabled || document.webkitFullscreenEnabled;
+      frame.allow = 'autoplay; encrypted-media; picture-in-picture' + (canFs ? '' : '; fullscreen');
+      if (!canFs) frame.setAttribute('allowfullscreen', '');
       frame.title = SITE.name;
       stage.insertBefore(frame, v.nextSibling);
     }
@@ -220,14 +239,50 @@ var SITE = {
     var ext = embedUrl(src);
     if (ext) { showEmbed(ext); return; }
     clearEmbed();
-    // ملف فيديو مباشر (فيلم، حلقة…): المتصفح يشغّلو وحدو، ونرجعو لنفس الدقيقة كيف نعاودو نتصلو
-    if (/\.(mp4|m4v|webm|mov)(\?|#|$)/i.test(src)) {
-      setTicker('vod');
-      var resume = v.currentTime;
-      v.src = src;
-      v.addEventListener('loadedmetadata', function () { if (resume > 1) v.currentTime = resume; play(); }, { once: true });
-      return;
-    }
+    var path = ''; try { path = new URL(src).pathname; } catch (e) {}
+    if (/\.(mp4|m4v|webm|mov)$/i.test(path)) return playFile();
+    if (/\.m3u8/i.test(src)) return playHls();
+    probe(path);
+  }
+
+  // ملف فيديو مباشر (فيلم، حلقة…): المتصفح يشغّلو وحدو، ونرجعو لنفس الدقيقة كيف نعاودو نتصلو
+  function playFile() {
+    setTicker('vod');
+    var resume = v.currentTime;
+    v.src = src;
+    v.addEventListener('loadedmetadata', function () { if (resume > 1) v.currentTime = resume; play(); }, { once: true });
+  }
+
+  // رابط ما يبانش من شكلو شنوّة: نسألو السيرفر (بث m3u8 ولّا ملف فيديو ولّا صفحة)
+  function probe(path) {
+    var u = src;
+    // صفحة مشغّل واضحة من الرابط: ما نستنّاوش
+    if (/\.(html?|php|aspx?)$|\/(embed|e|v|player|watch)(\/|$)/i.test(path)) return handOff();
+    var ctl = window.AbortController ? new AbortController() : null;
+    var to = setTimeout(function () { if (ctl) ctl.abort(); }, 6000);
+    fetch(u, ctl ? { signal: ctl.signal } : {}).then(function (r) {
+      var ct = (r.headers.get('content-type') || '').toLowerCase();
+      if (/^video\//.test(ct)) return '#VIDEO';
+      if (!r.body || !r.body.getReader) return r.text();
+      var rd = r.body.getReader();
+      return rd.read().then(function (c) { rd.cancel(); return new TextDecoder().decode(c.value || new Uint8Array(0)) + (/mpegurl/.test(ct) ? '\n#EXTM3U' : ''); });
+    }).then(function (head) {
+      clearTimeout(to); if (ctl) ctl.abort();
+      if (u !== src) return;                                  // الرابط تبدّل في الأثناء
+      if (head === '#VIDEO') playFile();
+      else if (/#EXTM3U/.test(head)) playHls();
+      else handOff();
+    }).catch(function () { clearTimeout(to); if (u === src) handOff(); });
+  }
+
+  // رابط ما يتقراش هنا (صفحة مشغّل من موقع موش في القائمة): يخدم كيف ما هو، بلا لوغو، بلا ما يستنّى الزائر
+  function handOff() {
+    var inFrame; try { inFrame = window.top !== window.self; } catch (e) { inFrame = true; }
+    if (inFrame) { location.replace(src); return; }
+    show('الرابط هذا ما يتقراش في المشغّل: حط رابط فيديو (mp4 ولّا m3u8) ولّا رابط من موقع في القائمة.', false);
+  }
+
+  function playHls() {
     if (window.Hls && Hls.isSupported()) {
       hls = new Hls({ liveSyncDurationCount: 3, maxBufferLength: 30 });
       hls.on(Hls.Events.MANIFEST_PARSED, play);
