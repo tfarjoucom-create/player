@@ -81,7 +81,7 @@ var SITE = {
   url:  'https://www.tfarjou.com/',                      // رابط موقعك (فارغ = اللوغو ما ينضغطش)
   name: 'TFARJOU.COM',                                  // الاسم اللي يطلع ملوّن في الكتيبة
   text: 'شاهد جميع القنوات والمباريات مجاناً عبر موقع',   // كتيبة البث المباشر (فارغ = ما تطلعش)
-  textVod: 'شاهد أحدث الأفلام والمسلسلات التونسية مجاناً عبر', // كتيبة الأفلام والمسلسلات (فارغ = ما تطلعش)
+  textVod: '',                                           // كتيبة الأفلام والمسلسلات (فارغ = ما تطلعش، كان اللوغو)
   logo: true,                                            // false = بلا لوغو
   // المواقع اللي مشغّلها يتحط تحت اللوغو والكتيبة. زيد اسم أي موقع (افصل بفراغ)، ولّا «*» = أي موقع
   // (مع «*»: رابط البث لازم يكون فيه .m3u8، وإلا يتحسب صفحة مشغّل)
@@ -103,9 +103,9 @@ var SITE = {
   else if (/^https?:\/\//i.test(SITE.url)) { brand.href = SITE.url; brand.classList.add('link'); brand.title = SITE.name; }
   $('tName').textContent = SITE.name;
   if (/^https?:\/\//i.test(SITE.url)) { $('tName').href = SITE.url; $('tName').title = SITE.name; }
-  // الكتيبة تتبدّل حسب الفيديو: «live» = بث مباشر، «vod» = فيلم ولّا حلقة
+  // الكتيبة تتبدّل حسب الفيديو: «live» = بث مباشر، «vod» = فيلم ولّا حلقة، غير هذا = مخبّية (ما زلنا ما عرفناش)
   function setTicker(kind) {
-    var text = kind === 'vod' ? SITE.textVod : SITE.text;
+    var text = kind === 'vod' ? SITE.textVod : (kind === 'live' ? SITE.text : '');
     $('tAr').textContent = text || '';
     $('ticker').style.display = text ? '' : 'none';
     fitTicker();
@@ -121,7 +121,7 @@ var SITE = {
         need = Math.max(r1.right, r2.right) - Math.min(r1.left, r2.left);
     if (avail > 0 && need > avail) t.style.fontSize = Math.max(7, parseFloat(cs.fontSize) * avail / need * 0.97) + 'px';
   }
-  setTicker('live');
+  setTicker('');
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitTicker);   // خط Cairo يوصل بعد
 
   /* ---------- اللوغو والكتيبة يتبعو الصورة، موش الفراغ الأكحل اللي حذاها ---------- */
@@ -209,8 +209,8 @@ var SITE = {
     }
     return a.href;
   }
-  function showEmbed(u) {
-    setTicker('vod');
+  function showEmbed(u, kind) {
+    setTicker(kind);
     v.pause(); v.removeAttribute('src'); v.load();
     stage.classList.add('embed'); stage.classList.remove('idle');
     if (!frame) {
@@ -238,7 +238,8 @@ var SITE = {
     hide();
     // رابط VK (ولّا موقع آخر من SITE.embeds): مشغّلهم هوما، واللوغو والكتيبة متاعنا فوقو
     var ext = embedUrl(src);
-    if (ext) { showEmbed(ext); return; }
+    // ok.ru/live/… = بث مباشر (الكتيبة تطلع)، الباقي فيديوات (أفلام وحلقات)
+    if (ext) { showEmbed(ext, /^https:\/\/(www\.|m\.)?ok\.ru\/live\//i.test(src) ? 'live' : 'vod'); return; }
     clearEmbed();
     var path = ''; try { path = new URL(src).pathname; } catch (e) {}
     if (/\.(mp4|m4v|webm|mov)$/i.test(path)) return playFile();
