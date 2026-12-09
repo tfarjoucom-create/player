@@ -58,6 +58,21 @@
   #stage.embed .icon:hover{opacity:1}
   #stage.bare #fs{display:none}
 
+  /* زر «تضمين» (تحت زر الشاشة الكاملة): يطلع كان في البث المباشر */
+  #emb{top:60px;display:none}
+  #stage.live #emb{display:flex}
+  .emb-box{position:absolute;inset:0;display:none;align-items:center;justify-content:center;padding:12px;background:rgba(0,0,0,.7);z-index:5}
+  .emb-box.on{display:flex}
+  .emb-in{width:min(560px,100%);max-height:100%;overflow:auto;box-sizing:border-box;background:#0f1522;border:1px solid #1a2233;border-radius:14px;
+          padding:14px 16px;color:#fff;display:flex;flex-direction:column;gap:10px;font-size:14px}
+  .emb-head{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:16px}
+  .emb-x{border:0;background:none;color:#a9a9ac;font-size:24px;line-height:1;cursor:pointer;padding:0 4px}
+  .emb-in p{margin:0;color:#a9a9ac;font-family:system-ui,"Segoe UI",Tahoma,sans-serif;font-size:13px;line-height:1.6}
+  .emb-in textarea{width:100%;box-sizing:border-box;height:92px;resize:none;direction:ltr;text-align:left;border:1px solid #1a2233;border-radius:10px;
+                   background:#070b14;color:#dfe1e6;padding:8px 10px;font:12px/1.5 Consolas,monospace}
+  .emb-in .btn{align-self:flex-start}
+  @media (max-height:260px){.emb-in p{display:none}.emb-in textarea{height:56px}}
+
   .msg{position:absolute;inset:0;display:none;align-items:center;justify-content:center;flex-direction:column;gap:14px;
        color:#fff;text-align:center;padding:20px;font-size:16px;background:rgba(0,0,0,.6)}
   .msg.on{display:flex}
@@ -71,6 +86,17 @@
   <button class="icon" id="fs" type="button" aria-label="شاشة كاملة">
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5v2H6v3H4zm10-5h6v5h-2V6h-4V4zM4 15h2v3h3v2H4v-5zm14 0h2v5h-5v-2h3v-3z"/></svg>
   </button>
+  <button class="icon" id="emb" type="button" aria-label="تضمين البث في موقعك" title="تضمين البث في موقعك">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.7 16.6 4.1 12l4.6-4.6L7.3 6l-6 6 6 6 1.4-1.4zm6.6 0 4.6-4.6-4.6-4.6L16.7 6l6 6-6 6-1.4-1.4z"/></svg>
+  </button>
+  <div class="emb-box" id="embBox">
+    <div class="emb-in">
+      <div class="emb-head"><b>ضمّن البث في موقعك</b><button class="emb-x" id="embX" type="button" aria-label="إغلاق">×</button></div>
+      <p>انسخ الكود هذا والصقو في صفحة موقعك (في وضع HTML).</p>
+      <textarea id="embCode" readonly spellcheck="false"></textarea>
+      <button class="btn" id="embCopy" type="button">نسخ الكود</button>
+    </div>
+  </div>
   <button class="btn unmute" id="unmute" type="button">🔊 تشغيل الصوت</button>
   <div class="msg" id="msg"><span id="msgTxt"></span><button class="btn" id="retry" type="button">إعادة المحاولة</button></div>
 </div>
@@ -85,6 +111,7 @@ var SITE = {
   textVod: '',                                           // كتيبة الأفلام والمسلسلات (فارغ = ما تطلعش، كان اللوغو)
   logo: true,                                            // false = بلا لوغو (حتى في البث المباشر)
   logoVod: false,                                        // اللوغو في الأفلام والمسلسلات (false = كان في البث المباشر)
+  embed: true,                                           // زر «تضمين» في البث المباشر: المواقع الأخرى تاخو البث بلوغو والكتيبة متاعك (false = بلا زر)
   // المواقع اللي مشغّلها يتحط تحت اللوغو والكتيبة. زيد اسم أي موقع (افصل بفراغ)، ولّا «*» = أي موقع
   // (مع «*»: رابط البث لازم يكون فيه .m3u8، وإلا يتحسب صفحة مشغّل)
   embeds: 'vk.com vk.ru vkvideo.ru ok.ru dailymotion.com dai.ly rutube.ru drive.google.com archive.org'
@@ -109,6 +136,8 @@ var SITE = {
     var text = kind === 'vod' ? SITE.textVod : (kind === 'live' ? SITE.text : '');
     // اللوغو زادة: في البث المباشر ديما، في الأفلام كان logoVod، وما يطلعش قبل ما نعرفو النوع
     brand.style.display = SITE.logo && (kind === 'live' || (kind === 'vod' && SITE.logoVod)) ? '' : 'none';
+    stage.classList.toggle('live', kind === 'live' && SITE.embed !== false);
+    if (kind !== 'live') $('embBox').classList.remove('on');
     $('tAr').textContent = text || '';
     $('ticker').style.display = text ? '' : 'none';
     fitTicker();
@@ -334,6 +363,34 @@ var SITE = {
   } else {
     fsBtn.style.display = 'none';            // آيفون: الشاشة الكاملة متاع النظام برك
   }
+
+  /* ---------- «تضمين»: كود iframe للمواقع الأخرى (البث المباشر برك) ---------- */
+  var embBox = $('embBox'), embCode = $('embCode'), embCopy = $('embCopy');
+  function embedCode() {
+    var u = location.origin + location.pathname + '#' + encodeURIComponent(src);
+    return '<div style="position:relative;width:100%;padding-top:56.25%;background:#000;overflow:hidden">' +
+      '<iframe src="' + u.replace(/"/g, '&quot;') + '" title="' + SITE.name + '" style="position:absolute;top:0;left:0;width:100%;height:100%;border:0" ' +
+      'allow="autoplay; fullscreen; encrypted-media; picture-in-picture" allowfullscreen scrolling="no"></iframe></div>';
+  }
+  $('emb').onclick = function () {
+    embCode.value = embedCode();
+    embCopy.textContent = 'نسخ الكود';
+    embBox.classList.add('on');
+  };
+  $('embX').onclick = function () { embBox.classList.remove('on'); };
+  embBox.addEventListener('click', function (e) { if (e.target === embBox) embBox.classList.remove('on'); });
+  embBox.addEventListener('dblclick', function (e) { e.stopPropagation(); });     // ما يحلّش الشاشة الكاملة
+  embCode.addEventListener('focus', function () { embCode.select(); });
+  embCopy.onclick = function () {
+    var done = function () { embCopy.textContent = 'تنسخ ✓'; };
+    var old = function () {
+      embCode.focus(); embCode.select();
+      var ok = false; try { ok = document.execCommand('copy'); } catch (e) {}
+      embCopy.textContent = ok ? 'تنسخ ✓' : 'اضغط Ctrl+C';
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(embCode.value).then(done, old);
+    else old();
+  };
 
   /* ---------- الأزرار تختفي وقت الفرجة ---------- */
   // «idle» = الفيديو يخدم وأزرار المتصفح مخبّية: الكتيبة تهبط لوطة. وقت التحميل ولّا الوقفة، الأزرار ظاهرة، فالكتيبة تطلع فوقهم
